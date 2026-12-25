@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoDetective · 单图定位</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">GD</div>
+    <div>
+      <h1>GeoDetective</h1>
+      <p>只给一张照片，推断它拍在哪里</p>
+    </div>
+  </div>
+  <div class="badges">
+    <label class="model-field" title="主模型：修改后回车或失焦会测试连通性；留空沿用 config.json">
+      <span>主模型</span>
+      <input type="text" id="opt-model" autocomplete="off" spellcheck="false">
+      <button type="button" class="ping-btn" id="ping-model" title="测试连通性">测</button>
+    </label>
+    <label class="model-field" title="检索模型（图搜开启时检索段使用）：修改后回车或失焦会测试连通性">
+      <span>检索</span>
+      <input type="text" id="opt-search-model" autocomplete="off" spellcheck="false">
+      <button type="button" class="ping-btn" id="ping-search" title="测试连通性">测</button>
+    </label>
+    <label class="model-field timeout-field" title="单次模型请求超时秒数（10~600）；留空沿用 config.json">
+      <span>超时(s)</span>
+      <input type="number" id="opt-timeout" min="10" max="600" step="10">
+    </label>
+    <span class="badge badge-status" id="badge-status"><i></i><span>检测中</span></span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- 左侧：上传 + 图像 -->
+  <section class="panel panel-image">
+    <div class="panel-head">
+      <h2>照片</h2>
+      <div class="head-actions">
+        <button class="ghost-btn" id="btn-landmark" hidden
+                title="调百度地标识别，只给地名；不参与候选排序">地标识别</button>
+        <button class="ghost-btn" id="btn-hide-clues" hidden
+                title="隐藏图上的线索框，只留照片本身；预览和大图同步">隐藏线索</button>
+        <button class="ghost-btn" id="btn-reset" hidden>换一张</button>
+      </div>
+    </div>
+
+    <div class="toggles" id="toggles">
+      <label class="toggle" title="命中同图缓存时直接回放，不再调模型">
+        <input type="checkbox" id="opt-cache"><span>缓存</span></label>
+      <label class="toggle" title="云端识别招牌文字，当弱线索">
+        <input type="checkbox" id="opt-ocr"><span>OCR</span></label>
+      <label class="toggle" title="让模型自己上网核对候选，再逐条证伪">
+        <input type="checkbox" id="opt-search"><span>检索</span></label>
+      <label class="toggle" title="检索时同时用图搜找相似图片；需检索开启，且检索模型支持 image_search">
+        <input type="checkbox" id="opt-image-search"><span>图搜</span></label>
+    </div>
+
+    <label class="dropzone" id="dropzone" for="file-input">
+      <input type="file" id="file-input" accept="image/*" hidden>
+      <div class="dz-inner">
+        <div class="dz-icon">＋</div>
+        <strong>拖入照片，或点击选择</strong>
+        <span>支持 JPG / PNG / WebP，建议 20MB 以内</span>
+      </div>
+    </label>
+
+    <div class="preview" id="preview" hidden>
+      <img id="preview-img" alt="预览" title="双击放大">
+      <div class="overlay" id="overlay"></div>
+    </div>
+    <p class="zoom-hint" id="zoom-hint" hidden>双击图片可放大 · 滚轮缩放 · Esc 关闭</p>
+
+    <div class="clues">
+      <h3>观察到的线索 <span class="count" id="clue-count"></span></h3>
+      <div class="chips" id="clues">
+        <p class="placeholder">上传后显示</p>
+      </div>
+    </div>
+
+    <div class="clues" id="exif" hidden>
+      <h3>图片元数据 <span class="count" id="exif-count"></span></h3>
+      <div class="chips" id="exif-chips"></div>
+    </div>
+
+    <div class="clues" id="ocr-box" hidden>
+      <h3>OCR 文字 <span class="count" id="ocr-count"></span></h3>
+      <div class="chips" id="ocr-chips"></div>
+    </div>
+  </section>
+
+  <!-- 右侧：结论 + 地图 -->
+  <section class="panel panel-result">
+    <div class="panel-head">
+      <h2>推断结果</h2>
+      <div class="tabs" id="tabs">
+        <button class="tab active" data-tab="result" type="button">结果</button>
+        <button class="tab" data-tab="trace" type="button">流程</button>
+        <button class="tab" data-tab="cache" type="button">缓存</button>
+      </div>
+      <span class="elapsed" id="elapsed"></span>
+    </div>
+
+    <div class="flow" id="flow">
+      <div class="node" data-id="prep"><span class="dot"></span><b>预处理</b><i></i></div>
+      <div class="node" data-id="exif"><span class="dot"></span><b>EXIF</b><i></i></div>
+      <div class="node" data-id="ocr"><span class="dot"></span><b>OCR</b><i></i></div>
+      <div class="node" data-id="observe"><span class="dot"></span><b>观察</b><i></i></div>
+      <div class="node" data-id="search"><span class="dot"></span><b>检索</b><i></i></div>
+      <div class="node" data-id="infer"><span class="dot"></span><b>推断</b><i></i></div>
+      <div class="node" data-id="gate"><span class="dot"></span><b>判定门</b><i></i></div>
+      <div class="node" data-id="zoom"><span class="dot"></span><b>检索证伪</b><i></i></div>
+      <div class="node" data-id="verify"><span class="dot"></span><b>证伪结论</b><i></i></div>
+      <div class="node" data-id="final"><span class="dot"></span><b>汇总</b><i></i></div>
+    </div>
+
+    <div class="pane" id="pane-result">
+
+      <div class="band-line" id="band-note" data-result hidden></div>
+      <div class="summary" id="summary" data-result hidden></div>
+      <div class="warn-line" id="warn-note" data-result hidden></div>
+      <div class="lookup-line" id="lookup-note" data-result hidden></div>
+      <div class="lm-line" id="landmark-note" data-result hidden></div>
+
+      <div class="zoombox" id="zoombox" data-result hidden>
+        <div class="zoom-head">
+          <span class="zoom-tag">局部放大</span>
+          <span class="zoom-q" id="zoom-question"></span>
+        </div>
+        <div class="zoom-body">
+          <img id="zoom-img" alt="放大区域">
+          <p id="zoom-answer"></p>
+        </div>
+      </div>
+
+      <div class="cards" id="cards">
+        <div class="empty-state">
+          <div class="es-ring"></div>
+          <p>等待一张照片</p>
+          <span>结果会给出 3 个候选地点与置信度</span>
+        </div>
+      </div>
+
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="map-tip" id="map-tip">地图加载中…</div>
+      </div>
+    </div>
+
+    <div class="pane pane-trace" id="pane-trace" hidden>
+      <div class="trace-bar">
+        <span>流程图 · 一行三个，从左上走到右下；灰虚线是这次没走到的路</span>
+        <button class="ghost-btn" id="btn-trace-full" type="button">全屏</button>
+      </div>
+      <div class="trace" id="trace">
+        <div class="trace-empty">
+          <p>等待一次分析</p>
+          <span>每个节点会展开输入、判断、耗时与失败分支</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane pane-cache" id="pane-cache" hidden>
+      <div class="cache-bar">
+        <span id="cache-note">等待加载…</span>
+        <button class="ghost-btn" id="btn-cache-clear" type="button">清空全部</button>
+      </div>
+      <div class="cache-list" id="cache-list"></div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <span>观察 → 检索 → 推断 → 最多 2 轮证伪（每轮含引用校验）· 顶部「流程」页签可看全量执行图</span>
+  <span id="mock-note" hidden class="mock-note">MOCK 模式：当前返回示例数据</span>
+</footer>
+
+<div class="lightbox" id="lightbox" hidden>
+  <button class="lb-close" id="lb-close" type="button" title="关闭">×</button>
+  <div class="lb-body">
+    <div class="lb-stage" id="lb-stage">
+      <img id="lb-img" alt="放大预览">
+      <div class="overlay" id="lb-overlay"></div>
+    </div>
+    <aside class="lb-legend" id="lb-legend"></aside>
+  </div>
+</div>
+
+<div class="loader" id="loader" hidden>
+  <div class="spinner"></div>
+  <p id="loader-text">正在分析…</p>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/rawview.js"></script>
+<script src="/static/trace.js"></script>
+<script src="/static/gallery.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

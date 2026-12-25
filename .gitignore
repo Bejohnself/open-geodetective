@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# 系统
+.DS_Store
+Thumbs.db
+*.log
+
+# 单图结果缓存（本地产物，不进仓库）
+cache/

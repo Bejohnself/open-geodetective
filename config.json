@@ -1,0 +1,28 @@
+{
+  "base_url": "https://your-provider.example.com/v1",
+  "api_key": "sk-xxxx",
+  "model": "qwen3.8-flash",
+  "ocr_api_key": "ocr-xxxx",
+  "ocr_base_url": "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs",
+  "ocr_model": "PP-OCRv5",
+  "search_model": "qwen3.8-flash",
+
+  "port": 7860,
+  "mock": false,
+  "timeout": 180,
+  "max_image_side": 1600,
+  "zoom": true,
+  "retries": 2,
+  "cache": true,
+
+  "think": false,
+  "stage_chain": false,
+  "infer_image": true,
+  "infer_search": true,
+  "recheck": false,
+  "ocr": true,
+  "ocr_timeout": 8,
+  "search": true,
+  "image_search": false,
+  "max_rounds": 2
+}

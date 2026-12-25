@@ -1,0 +1,1 @@
+"""geo detective core package"""
